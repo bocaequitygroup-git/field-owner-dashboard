@@ -249,7 +249,7 @@ details.dq li { margin: 4px 0; }
      If neither works it falls back to the embedded preview snapshot and says so. */
   var CONFIG = {
     EXEC_URL: 'https://script.google.com/macros/s/AKfycbw0dOXaMs3iykTuhv3heOMyQck0i8dJYjO_To60lIOtsYGuL1Lshmxju8Gopt3SWKNy/exec',
-    API_KEY: (function () { try { return new URLSearchParams(location.search).get('key') || ''; } catch (e) { return ''; } })()   // the OD_API_KEY value: open this page with ?key=… or paste it here
+    API_KEY: (function () { try { return new URLSearchParams(location.search).get('key') || ''; } catch (e) { return ''; } })()   // the OD_API_KEY value: open this page with ?key=BaloonKey-$$
   };
   var COLORS = { labor: 'var(--labor)', water: 'var(--water)', material: 'var(--material)' };
   var state = { burden: 'central', block: '', crop: '', test: false, view: 'crop', exTab: 'open', expanded: false,
