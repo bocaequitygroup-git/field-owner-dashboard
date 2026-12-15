@@ -196,8 +196,14 @@ details.dq li { margin: 4px 0; }
       <button type="button" data-v="high" aria-pressed="false">24%</button>
     </div>
   </div>
-  <div class="ctl"><label for="blockSel">Block</label><select id="blockSel"><option value="">All blocks</option></select></div>
-  <div class="ctl"><label for="cropSel">Crop</label><select id="cropSel"><option value="">All crops</option></select></div>
+  <div class="ctl">
+    <span class="lbl" id="periodLbl">Period</span>
+    <div class="seg" role="group" aria-labelledby="periodLbl" id="period">
+      <button type="button" data-v="" aria-pressed="true">All dates</button>
+      <button type="button" data-v="2026" aria-pressed="false">2026 test</button>
+      <button type="button" data-v="2027" aria-pressed="false">2027 season</button>
+    </div>
+  </div>
   <div class="spacer"></div>
 </div>
 
@@ -206,32 +212,26 @@ details.dq li { margin: 4px 0; }
 
 <section class="kpis" id="kpis" aria-label="Executive KPIs"></section>
 
+<section class="block card" aria-labelledby="laborH">
+  <header><h2 id="laborH">Labor: what was done, hours and cost</h2><span class="hint" id="laborHint"></span></header>
+  <div class="body"><div class="twrap"><table id="labor"></table></div></div>
+</section>
+
 <section class="block card" aria-labelledby="waterH">
-  <header><h2 id="waterH">Zone water budget</h2><span class="hint" id="waterHint"></span></header>
+  <header><h2 id="waterH">Water: used vs budget, by zone and bed</h2><span class="hint" id="waterHint"></span></header>
   <div class="body" id="water"></div>
+  <div class="body" style="padding-top:0"><div class="twrap"><table id="beds" style="min-width:560px"></table></div></div>
+</section>
+
+<section class="block card" aria-labelledby="harvH">
+  <header><h2 id="harvH">Harvest: planted vs harvested</h2><span class="hint" id="harvHint"></span></header>
+  <div class="body"><div class="twrap"><table id="harv"></table></div></div>
 </section>
 
 <section class="block card" aria-labelledby="exH">
   <header><h2 id="exH">Owner exception watchlist</h2><span class="hint" id="exHint"></span></header>
   <div class="tabs" role="tablist" id="exTabs" aria-label="Watchlist categories"></div>
   <div class="body" id="exBody" role="tabpanel"></div>
-</section>
-
-<section class="block card" aria-labelledby="ucH">
-  <header>
-    <h2 id="ucH">Crop &amp; cohort unit cost</h2>
-    <div class="seg" id="viewSeg" role="group" aria-label="Group by">
-      <button type="button" data-v="crop" aria-pressed="true">By crop</button>
-      <button type="button" data-v="cohort" aria-pressed="false">By cohort</button>
-    </div>
-  </header>
-  <div class="body">
-    <div class="legend" style="margin-bottom:8px">
-      <span><i style="background:var(--labor)"></i>Labor</span><span><i style="background:var(--water)"></i>Water</span><span><i style="background:var(--material)"></i>Material</span>
-      <span id="ucNote"></span>
-    </div>
-    <div class="twrap"><table id="uc"></table></div>
-  </div>
 </section>
 
 <section class="card" aria-label="Data quality">
@@ -251,7 +251,7 @@ details.dq li { margin: 4px 0; }
   var SESS_KEY = 'vp.owner.session.v1';
   var AUTH_S = { token: '', workerId: '', name: '', role: '' };
   var COLORS = { labor: 'var(--labor)', water: 'var(--water)', material: 'var(--material)' };
-  var state = { burden: 'central', block: '', crop: '', test: false, view: 'crop', exTab: 'open', expanded: false,
+  var state = { burden: 'central', year: '', view: 'crop', exTab: 'open', expanded: false,
                 sort: { k: 'totalCostUSD', dir: -1 }, data: null, preview: false, liveError: '', tabChosen: false };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -330,6 +330,7 @@ details.dq li { margin: 4px 0; }
     if (!AUTH_S.token) { showLogin(); return; }
     document.getElementById('main').classList.add('loading');
     var opts = { laborBurden: state.burden, maxListItems: 200 };
+    if (state.year) opts.onlyYear = Number(state.year);
     apiCall('get-owner-dashboard', opts).then(onData).catch(function (e) {
       if (e.code === 'UNAUTHENTICATED' || e.code === 'ROLE_NOT_ALLOWED' || e.code === 'FORBIDDEN') {
         document.getElementById('main').classList.remove('loading');
@@ -341,7 +342,7 @@ details.dq li { margin: 4px 0; }
   function onData(d) {
     document.getElementById('main').classList.remove('loading');
     if (!d || d.ok === false) { onFail(d && d.error ? d.error : 'The engine returned no data.'); return; }
-    state.data = d; fillFilters(); render();
+    state.data = d; render();
   }
   function onFail(msg) {
     document.getElementById('main').classList.remove('loading');
@@ -349,29 +350,9 @@ details.dq li { margin: 4px 0; }
     $('banners').innerHTML = '<div class="banner err" role="alert"><strong>Could not load dashboard data.</strong> ' + esc(msg) + ' Use Refresh to retry.</div>';
   }
 
-  /* ---------- filters ---------- */
-  function fillFilters() {
-    var rows = state.data.allocation || [];
-    var blocks = uniq(rows.map(function (r) { return r.blockId; }));
-    var crops = uniq(rows.map(function (r) { return r.cropId; }));
-    var names = cropNames();
-    function opts(sel, vals, all, cur, label) {
-      var h = '<option value="">' + all + '</option>' + vals.map(function (v) { return '<option value="' + esc(v) + '">' + esc(label ? label(v) : v) + '</option>'; }).join('');
-      sel.innerHTML = h; sel.value = vals.indexOf(cur) >= 0 ? cur : '';
-    }
-    opts($('blockSel'), blocks, 'All blocks', state.block);
-    opts($('cropSel'), crops, 'All crops', state.crop, function (v) { return names[v] ? v + ' · ' + names[v] : v; });
-    state.block = $('blockSel').value; state.crop = $('cropSel').value;
-  }
-  function cropNames() {
-    var m = {}; ((state.data.unitEconomics || {}).byCrop || []).forEach(function (c) { m[c.cropId] = c.cropName; }); return m;
-  }
-  function scoped() {
-    var rows = state.data.allocation || [];
-    return rows.filter(function (r) { return (!state.block || r.blockId === state.block) && (!state.crop || r.cropId === state.crop); });
-  }
-  function scopeLabel() { return [state.block, state.crop].filter(Boolean).join(' · '); }
-  function itemInScope(it) { return (!state.block || it.blockId === state.block) && (!state.crop || it.cropId === state.crop); }
+  function itemInScope() { return true; }
+  function tbl(head, body, foot) { return '<thead><tr>' + head.map(function (h) { return '<th scope="col" class="' + (h[1] || '') + '">' + esc(h[0]) + '</th>'; }).join('') + '</tr></thead><tbody>' + body + '</tbody>' + (foot || ''); }
+  function none(cols, msg) { return '<tr><td class="t" colspan="' + cols + '"><div class="empty">' + esc(msg) + '</div></td></tr>'; }
 
   /* ---------- render ---------- */
   function render() {
@@ -379,17 +360,12 @@ details.dq li { margin: 4px 0; }
     var st = $('status');
     st.className = 'status' + (state.preview ? (state.liveError ? ' err' : ' preview') : ''); st.textContent = state.preview ? (state.liveError ? 'Preview · live failed' : 'Preview data') : 'Live';
     $('gen').textContent = 'Updated ' + new Date(d.generatedAt).toLocaleString() + ' · engine v' + d.version;
-    renderBanners(); renderKpis(); renderWater(); renderWatch(); renderTable(); renderDq();
+    renderBanners(); renderKpis(); renderLabor(); renderWater(); renderHarvest(); renderWatch(); renderDq();
   }
 
   function renderBanners() {
-    var d = state.data, h = '';
-    if (state.preview && state.liveError) h += '<div class="banner err" role="alert"><strong>Could not reach the live workbook.</strong> ' + esc(state.liveError) + ' Showing a captured snapshot instead — these are not current numbers.</div>';
-    else if (state.preview) h += '<div class="banner"><strong>Preview mode.</strong> Showing a captured snapshot of the VPOS_System workbook, not live data.</div>';
-    if (!state.test && (d.filtersApplied.excludeYears || []).length)
-      h += '<div class="banner"><strong>' + esc(d.filtersApplied.excludeYears.join(', ')) + ' test rows are hidden.</strong> Cost, water and yield figures read zero until real 2027 operations are logged. Switch on “Show 2026 test rows” to see the rehearsal data.</div>';
-    if (state.block || state.crop)
-      h += '<div class="banner"><strong>Scope: ' + esc(scopeLabel()) + '.</strong> Costs are summed from rows allocated to that scope. Budget gauges still compare against the farm-wide budget.</div>';
+    var d = state.data, ld = d.laborDetail || {}, h = '';
+    if (!(ld.byActivity || []).length) h += '<div class="banner"><strong>No work logged in this period.</strong> Try “All dates”. Everything currently in the workbook is dated 2026.</div>';
     $('banners').innerHTML = h;
   }
 
@@ -400,67 +376,69 @@ details.dq li { margin: 4px 0; }
   }
 
   function renderKpis() {
-    var d = state.data, rows = scoped();
-    var labor = sum(rows, 'laborCostUSD'), hrs = sum(rows, 'laborHours'), water = sum(rows, 'waterCostUSD'), gal = sum(rows, 'gallons');
-    var fert = sum(rows, 'fertilizerCostUSD'), drip = sum(rows, 'dripTapeCostUSD'), pack = sum(rows, 'packagingCostUSD'), mat = fert + drip + pack;
-    var lbs = sum(rows, 'harvestLbs'), total = labor + water + mat;
-    var perLb = lbs > 0 ? total / lbs : null;
-    var b = d.budgets || {}, lb = b.labor || {}, wb = b.water || {};
-    var laborPct = lb.seasonalBudgetUSD > 0 ? labor / lb.seasonalBudgetUSD * 100 : null;
-    var waterPct = wb.seasonalBudgetMidGal > 0 ? gal / wb.seasonalBudgetMidGal * 100 : null;
-
-    var ex = d.exceptions || {}, open = (ex.openExceptions || {}), oi = (open.items || []).filter(itemInScope);
-    var q = (ex.managerQueue || {}), qi = (q.items || []).filter(itemInScope);
-    var scopedMode = !!(state.block || state.crop);
-    var openCount = scopedMode ? oi.length : open.total, mustDo = scopedMode ? qi.filter(function (x) { return x.type === 'Must Do'; }).length : (q.byType || {})['Must Do'];
-    var sev = oi.filter(function (x) { var s = String(x.severity || '').toUpperCase(); return s === 'CRITICAL' || s === 'HIGH'; }).length;
-
+    var d = state.data, lt = (d.laborDetail || {}).totals || {}, wd = d.waterDetail || {}, hd = (d.harvestDetail || {}).totals || {};
+    var lb = (d.budgets || {}).labor || {}, ws = wd.season || {}, ex = d.exceptions || {}, open = ex.openExceptions || {}, q = ex.managerQueue || {};
+    var laborPct = lb.seasonalBudgetUSD > 0 ? lt.costUSD / lb.seasonalBudgetUSD * 100 : null;
+    var over = lt.varianceUSD > 0;
     var t = function (label, color, value, subs, extra) {
       return '<div class="card kpi"><div class="k">' + (color ? '<i style="background:' + color + '"></i>' : '') + esc(label) + '</div><div class="v num">' + value + '</div>' + subs.map(function (s) { return '<div class="s num">' + s + '</div>'; }).join('') + (extra || '') + '</div>';
     };
     var h = '';
-    h += t('Labor cost', COLORS.labor, usd(labor), [nf(hrs, 1) + ' hours'],
-      gauge(laborPct) + '<div class="gl"><span>' + pct(laborPct) + ' of budget</span><span class="num">' + (lb.seasonalBudgetUSD ? usd(lb.seasonalBudgetUSD, 0) : '') + '</span></div>');
-    h += t('Water cost', COLORS.water, usd(water), [nf(gal) + ' gal'],
-      gauge(waterPct) + '<div class="gl"><span>' + pct(waterPct) + ' of season mid</span><span class="num">' + (wb.seasonalBudgetMidGal ? short(wb.seasonalBudgetMidGal) + ' gal' : '') + '</span></div>');
-    h += t('Material cost', COLORS.material, usd(mat), ['Fertilizer ' + usd(fert) + ' · Drip ' + usd(drip), 'Packaging ' + usd(pack)]);
-    h += t('Harvested', null, nf(lbs, 1) + ' <span style="font-size:15px;font-weight:600">lb</span>', [lbs > 0 ? 'Total cost ' + usd(total) : 'No harvest in scope']);
-    h += t('Blended cost / lb', null, perLb == null ? '—' : usd(perLb, 2), perLb == null ? ['Needs harvest weight'] : ['Labor ' + usd(labor / lbs) + ' · Water ' + usd(water / lbs) + ' · Material ' + usd(mat / lbs)]);
-    h += t('Open exceptions', null, nf(openCount) + (scopedMode && open.truncated ? '+' : ''), [sev + ' critical/high', nf(mustDo) + ' must-do in manager queue']);
+    h += t('Labor cost (actual)', COLORS.labor, usd(lt.costUSD), [nf(lt.hours, 1) + ' hours worked'], gauge(laborPct) + '<div class="gl"><span>' + pct(laborPct) + ' of season labor budget</span><span class="num">' + (lb.seasonalBudgetUSD ? usd(lb.seasonalBudgetUSD, 0) : '') + '</span></div>');
+    h += t('Labor should cost', COLORS.labor, usd(lt.standardCostUSD), [nf(lt.standardHours, 1) + ' standard hours at pay rate', '<b style="color:' + (over ? 'var(--crit)' : 'var(--ok)') + '">' + (lt.varianceUSD == null ? '' : (over ? usd(lt.varianceUSD) + ' over' : usd(-lt.varianceUSD) + ' under')) + '</b>']);
+    h += t('Water used', COLORS.water, nf(wd.totalGallons) + ' <span style="font-size:15px;font-weight:600">gal</span>', [usd(wd.costUSD) + ' water cost'], gauge(ws.pctUsed) + '<div class="gl"><span>' + pct(ws.pctUsed) + ' of budget</span><span class="num">' + (ws.budgetGal ? short(ws.budgetGal) + ' gal' : 'no budget') + '</span></div>');
+    h += t('Harvested', null, nf(hd.harvestedLbs, 1) + ' <span style="font-size:15px;font-weight:600">lb</span>', [nf(hd.plantedBeds) + ' beds planted']);
+    h += t('Production loss', null, hd.cropsMeasured ? '<span style="color:' + (hd.measuredLossLbs > 0 ? 'var(--crit)' : 'var(--ok)') + '">' + nf(hd.measuredLossLbs, 1) + ' lb</span>' : '—', [hd.cropsMeasured ? 'vs ' + nf(hd.measuredExpectedLbs, 1) + ' lb expected' : 'Needs expected yield per crop']);
+    h += t('Open exceptions', null, nf(open.total), [nf((q.byType || {})['Must Do']) + ' must-do in manager queue']);
     $('kpis').innerHTML = h;
   }
 
-  function renderWater() {
-    var d = state.data, wb = (d.budgets || {}).water || {}, zones = (d.water || {}).zoneBudgets || [];
-    var rows = scoped(), used = {};
-    rows.forEach(function (r) { var z = r.zoneId || '(unassigned)'; used[z] = (used[z] || 0) + r.gallons; });
-    var h = '', prorated = false;
-    var totalUsed = sum(rows, 'gallons');
-
-    if (wb.seasonalBudgetMidGal) {
-      var hi = wb.seasonalBudgetHighGal, scale = Math.max(hi, totalUsed) * 1.02, p = function (v) { return (v / scale * 100); };
-      var pc = totalUsed / wb.seasonalBudgetMidGal * 100, cls = pc >= 100 ? 'over' : pc >= 80 ? 'warn' : '';
-      h += '<div class="wrow season"><div class="name">Season<small>2027 budget</small></div><div class="bar" role="img" aria-label="Season water used ' + pct(pc) + ' of midpoint budget">'
-        + '<div class="fill ' + cls + '" style="width:' + Math.max(p(totalUsed), totalUsed > 0 ? 0.6 : 0) + '%"></div>'
-        + tick(p(wb.seasonalBudgetLowGal), 'Low ' + short(wb.seasonalBudgetLowGal)) + tick(p(wb.seasonalBudgetMidGal), 'Mid ' + short(wb.seasonalBudgetMidGal)) + tick(p(hi), 'High ' + short(hi))
-        + '</div><div class="val"><b class="num">' + nf(totalUsed) + ' gal</b><br><span class="num">' + pct(pc) + ' of midpoint</span><span class="tickkey">Low ' + short(wb.seasonalBudgetLowGal) + ' · Mid ' + short(wb.seasonalBudgetMidGal) + ' · High ' + short(hi) + '</span></div></div>';
-    }
-    var zs = zones.slice(); Object.keys(used).forEach(function (z) { if (!zs.some(function (x) { return x.zoneId === z; })) zs.push({ zoneId: z, beds: null, budgetGal: null, budgetBasis: null }); });
-    var maxBudget = Math.max.apply(null, zs.map(function (z) { return Math.max(z.budgetGal || 0, used[z.zoneId] || 0); }).concat([1]));
-    zs.forEach(function (z) {
-      var u = used[z.zoneId] || 0, bud = z.budgetGal, pc = bud ? u / bud * 100 : null;
-      if (z.budgetBasis === 'SEASON_MIDPOINT_PRORATED_BY_BEDS') prorated = true;
-      var cls = pc != null && pc >= 100 ? 'over' : pc != null && pc >= 80 ? 'warn' : '';
-      var status = pc == null ? 'No budget' : pc >= 100 ? 'Over budget' : pc >= 80 ? 'Watch' : 'On track';
-      h += '<div class="wrow' + (u === 0 ? ' zero' : '') + '"><div class="name">' + esc(z.zoneId) + '<small>' + (z.beds != null ? z.beds + ' beds' : '') + '</small></div>'
-        + '<div class="bar" role="img" aria-label="' + esc(z.zoneId) + ': ' + nf(u) + ' gallons, ' + (pc == null ? 'no budget' : pct(pc) + ' of budget') + '">'
-        + '<div class="fill ' + cls + '" style="width:' + Math.max(u / maxBudget * 100, u > 0 ? 0.6 : 0) + '%"></div>'
-        + (bud ? '<div class="tick" style="left:' + (bud / maxBudget * 100) + '%"></div>' : '') + '</div>'
-        + '<div class="val"><b class="num">' + nf(u) + '</b> / <span class="num">' + (bud ? short(bud) : '—') + ' gal</span><br>' + esc(status) + (pc != null ? ' · <span class="num">' + pct(pc) + '</span>' : '') + '</div></div>';
-    });
-    $('water').innerHTML = h || '<div class="empty">No water budget found.</div>';
-    $('waterHint').textContent = prorated ? 'Zone budgets are the season midpoint prorated by bed count — no approved zone budgets entered yet.' : 'Tick marks show each budget.';
+  function renderLabor() {
+    var ld = state.data.laborDetail || {}, rows = ld.byActivity || [], T = ld.totals || {};
+    var body = rows.map(function (a) {
+      var v = a.varianceUSD, cls = v == null ? '' : v > 0.5 ? 'color:var(--crit)' : v < -0.5 ? 'color:var(--ok)' : '';
+      return '<tr><td class="t"><strong>' + esc(a.name) + '</strong> <span class="muted">' + esc(a.activityId) + '</span></td><td class="num">' + nf(a.units) + '</td><td class="num">' + nf(a.hours, 1) + '</td><td class="num">' + (a.standardHours == null ? '—' : nf(a.standardHours, 1)) + '</td><td class="num">' + (a.payRateUSD == null ? '—' : usd(a.payRateUSD, 2) + '/hr') + '</td><td class="num"><strong>' + usd(a.costUSD) + '</strong></td><td class="num">' + (a.standardCostUSD == null ? '—' : usd(a.standardCostUSD)) + '</td><td class="num" style="' + cls + '">' + (v == null ? '—' : (v > 0 ? '+' : '') + usd(v)) + '</td></tr>';
+    }).join('');
+    var foot = '<tfoot><tr><td class="t">Total</td><td></td><td class="num">' + nf(T.hours, 1) + '</td><td class="num">' + nf(T.standardHours, 1) + '</td><td></td><td class="num">' + usd(T.costUSD) + '</td><td class="num">' + usd(T.standardCostUSD) + '</td><td class="num">' + (T.varianceUSD > 0 ? '+' : '') + usd(T.varianceUSD) + '</td></tr></tfoot>';
+    $('labor').innerHTML = tbl([['Activity done', 't'], ['Jobs done'], ['Hours'], ['Std hours'], ['Pay rate'], ['Actual cost'], ['Should cost'], ['Over / under']], body || none(8, 'No labor logged in this period.'), rows.length ? foot : '');
+    $('laborHint').textContent = 'Should cost = jobs done × standard minutes × crew × pay rate × burden. Over/under compares activities that have a standard.';
   }
+
+  function renderWater() {
+    var wd = state.data.waterDetail || {}, ws = wd.season || {}, zones = wd.byZone || [], h = '';
+    var used = wd.totalGallons || 0, bud = ws.budgetGal, prorated = false;
+    if (bud) {
+      var scale = Math.max(bud, used, ws.highGal || 0) * 1.02, p = function (v) { return v / scale * 100; }, pc = used / bud * 100, cls = pc >= 100 ? 'over' : pc >= 80 ? 'warn' : '';
+      h += '<div class="wrow season"><div class="name">Season<small>' + esc(ws.seasonId || '') + (ws.approvedGal != null ? ' approved' : ' midpoint') + '</small></div><div class="bar" role="img" aria-label="Season water used ' + pct(pc) + ' of budget"><div class="fill ' + cls + '" style="width:' + Math.max(p(used), used > 0 ? 0.6 : 0) + '%"></div>' + tick(p(bud), 'Budget ' + short(bud)) + '</div><div class="val"><b class="num">' + nf(used) + ' gal</b><br><span class="num">' + pct(pc) + ' of budget</span></div></div>';
+    }
+    var maxV = Math.max.apply(null, zones.map(function (z) { return Math.max(z.budgetGal || 0, z.gallons || 0); }).concat([1]));
+    zones.forEach(function (z) {
+      var u = z.gallons || 0, b = z.budgetGal, pc = b ? u / b * 100 : null;
+      if (z.budgetBasis === 'SEASON_BUDGET_PRORATED_BY_BEDS') prorated = true;
+      var cls = pc != null && pc >= 100 ? 'over' : pc != null && pc >= 80 ? 'warn' : '', st = pc == null ? 'No budget' : pc >= 100 ? 'Over budget' : pc >= 80 ? 'Watch' : 'On track';
+      h += '<div class="wrow' + (u === 0 ? ' zero' : '') + '"><div class="name">' + esc(z.zoneId) + '<small>' + (z.beds != null ? z.beds + ' beds' : '') + '</small></div><div class="bar" role="img" aria-label="' + esc(z.zoneId) + ': ' + nf(u) + ' gallons"><div class="fill ' + cls + '" style="width:' + Math.max(u / maxV * 100, u > 0 ? 0.6 : 0) + '%"></div>' + (b ? '<div class="tick" style="left:' + (b / maxV * 100) + '%"></div>' : '') + '</div><div class="val"><b class="num">' + nf(u) + '</b> / <span class="num">' + (b ? short(b) : '—') + ' gal</span><br>' + st + (pc != null ? ' · <span class="num">' + pct(pc) + '</span>' : '') + '</div></div>';
+    });
+    $('water').innerHTML = h || '<div class="empty">No irrigation logged in this period.</div>';
+    $('waterHint').textContent = (prorated ? 'Zone budgets = season budget prorated by bed count (no approved zone budgets yet). ' : '') + 'Tick = budget.';
+    var beds = (wd.byBed || []).slice(0, 15);
+    $('beds').innerHTML = tbl([['Bed (top 15 by water used)', 't'], ['Zone', 't'], ['Cohort', 't'], ['Irrigations'], ['Used gal'], ['Budgeted gal']],
+      beds.map(function (b) { return '<tr><td class="t"><strong>' + esc(b.bedId) + '</strong></td><td class="t">' + esc(b.zoneId) + '</td><td class="t">' + esc(b.cohortId || '—') + '</td><td class="num">' + nf(b.events) + '</td><td class="num"><strong>' + nf(b.gallons, 1) + '</strong></td><td class="num">' + (b.budgetedGal == null ? '<span class="muted">not recorded</span>' : nf(b.budgetedGal, 1)) + '</td></tr>'; }).join('') || none(6, 'No bed-level irrigation logged.'));
+  }
+
+  function renderHarvest() {
+    var hd = state.data.harvestDetail || {}, rows = hd.byCrop || [], T = hd.totals || {};
+    var body = rows.map(function (c) {
+      var loss;
+      if (c.status === 'MEASURED') {
+        var lp = Math.max(Math.min(c.lossPct || 0, 100), 0);
+        loss = '<span class="num" style="color:' + (c.lossLbs > 0 ? 'var(--crit)' : 'var(--ok)') + '"><strong>' + (c.lossLbs > 0 ? '−' : '+') + nf(Math.abs(c.lossLbs), 1) + ' lb</strong> (' + pct(Math.abs(c.lossPct)) + ')</span> <span class="mix" style="width:70px" role="img" aria-label="' + pct(c.lossPct) + ' lost"><b style="width:' + lp + '%;background:var(--crit)"></b><b style="width:' + (100 - lp) + '%;background:var(--ok)"></b></span>' + (c.lostRevenueUSD ? ' <span class="muted">' + usd(c.lostRevenueUSD, 0) + ' lost</span>' : '');
+      } else loss = c.status === 'GROWING' ? '<span class="tag">Still growing</span>' : '<span class="tag" title="Fill Plants_Or_Rows_Per_Bed, Est_Survival_Rate, Expected_Yield_Per_Unit and Yield_Unit (lb/plant or lb/bed) in CROP_REFERENCE">Set expected yield</span>';
+      return '<tr><td class="t"><strong>' + esc(c.cropId) + '</strong> <span class="muted">' + esc(c.cropName) + '</span></td><td class="num">' + nf(c.plantedBeds) + '</td><td class="num">' + nf(c.growingBeds) + '</td><td class="num">' + nf(c.harvestStageBeds) + '</td><td class="num">' + (c.plantsPlanted == null ? '—' : nf(c.plantsPlanted)) + '</td><td class="num">' + (c.expectedLbs == null ? '—' : nf(c.expectedLbs, 1)) + '</td><td class="num"><strong>' + nf(c.harvestedLbs, 1) + '</strong></td><td class="t">' + loss + '</td></tr>';
+    }).join('');
+    $('harv').innerHTML = tbl([['Crop', 't'], ['Beds planted'], ['Still growing'], ['At harvest'], ['Plants planted'], ['Expected lb'], ['Harvested lb'], ['Loss vs expected', 't']], body || none(8, 'Nothing planted in this period.'));
+    $('harvHint').textContent = 'Loss counts only beds that reached harvest — crops still growing are not losses.' + (T.cropsNeedingInputs ? ' ' + T.cropsNeedingInputs + ' crop(s) need an expected yield in CROP_REFERENCE.' : '');
+  }
+
   function tick(pos, label) { return '<div class="tick" style="left:' + pos + '%"><span>' + esc(label) + '</span></div>'; }
   function short(v) { return v >= 1e6 ? (v / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : String(Math.round(v)); }
 
@@ -489,7 +467,7 @@ details.dq li { margin: 4px 0; }
   }
   function li(chip, title, meta, when) { return '<li>' + chip + '<div class="li-main"><div class="li-title">' + title + '</div><div class="li-meta">' + meta + '</div></div><div class="li-when">' + esc(ago(when)) + '</div></li>'; }
   function renderWatch() {
-    var L = lists(), keys = ['open', 'queue', 'audits', 'live', 'overrides'], scopedMode = !!(state.block || state.crop);
+    var L = lists(), keys = ['open', 'queue', 'audits', 'live', 'overrides'], scopedMode = false;
     if (!L[state.exTab]) state.exTab = 'open';
     if (!state.tabChosen) { var first = keys.filter(function (k) { return L[k].items.length; })[0]; if (first) state.exTab = first; }
     $('exTabs').innerHTML = keys.map(function (k) {
@@ -502,52 +480,6 @@ details.dq li { margin: 4px 0; }
     $('exBody').setAttribute('aria-labelledby', 'tab-' + state.exTab); $('exBody').innerHTML = h;
     var trunc = cur.total && cur.total.truncated;
     $('exHint').textContent = 'Live state — not filtered by year' + (trunc ? ' · list capped, counts are complete' : '');
-  }
-
-  /* ---------- unit cost table ---------- */
-  function renderTable() {
-    var rows = scoped(), names = cropNames(), prices = {};
-    ((state.data.unitEconomics || {}).byCrop || []).forEach(function (c) { prices[c.cropId] = c; });
-    var byCohort = state.view === 'cohort', g = {};
-    rows.forEach(function (r) {
-      var k = byCohort ? (r.cohortId || '(no cohort)') : (r.cropId || '(no crop)');
-      var o = g[k] || (g[k] = { id: k, cropId: r.cropId, blocks: {}, laborCostUSD: 0, waterCostUSD: 0, materialCostUSD: 0, totalCostUSD: 0, harvestLbs: 0 });
-      o.blocks[r.blockId] = 1; if (!o.cropId) o.cropId = r.cropId;
-      ['laborCostUSD', 'waterCostUSD', 'materialCostUSD', 'totalCostUSD', 'harvestLbs'].forEach(function (f) { o[f] += r[f]; });
-    });
-    var out = Object.keys(g).map(function (k) {
-      var o = g[k]; o.perLb = o.harvestLbs > 0 ? o.totalCostUSD / o.harvestLbs : null;
-      var p = prices[o.cropId] || {}; o.price = (p.cropInputs || {}).targetPricePerUnit; o.margin = p.netMarginPerLbUSD != null && o.perLb != null ? (p.cropInputs.targetPricePerUnit - o.perLb) : null;
-      o.name = names[o.cropId] || ''; o.blockList = Object.keys(o.blocks).filter(Boolean).sort().join(', ');
-      return o;
-    });
-    var s = state.sort;
-    out.sort(function (a, b) {
-      var x = a[s.k], y = b[s.k];
-      if (typeof x === 'string' || typeof y === 'string') return String(x || '').localeCompare(String(y || '')) * s.dir;
-      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;   // empties always last
-      return (x - y) * s.dir;
-    });
-    var cols = [['id', byCohort ? 'Cohort' : 'Crop', 't'], ['blockList', byCohort ? 'Block' : '', 't'], ['laborCostUSD', 'Labor'], ['waterCostUSD', 'Water'], ['materialCostUSD', 'Material'], ['totalCostUSD', 'Total cost'], ['harvestLbs', 'Harvest lb'], ['perLb', 'Cost / lb'], ['mix', 'Mix']];
-    if (!byCohort) cols.push(['margin', 'Net margin / lb']);
-    var head = '<thead><tr>' + cols.map(function (c) {
-      if (!c[1] && c[0] === 'blockList') return '';
-      var sortable = c[0] !== 'mix', ar = s.k === c[0] ? (s.dir > 0 ? 'ascending' : 'descending') : 'none';
-      return '<th scope="col" class="' + (c[2] || '') + '" aria-sort="' + ar + '">' + (sortable ? '<button type="button" data-sort="' + c[0] + '">' + esc(c[1]) + '</button>' : esc(c[1])) + '</th>';
-    }).join('') + '</tr></thead>';
-    var body = out.map(function (o) {
-      var t = o.totalCostUSD || 1;
-      var mix = '<span class="mix" role="img" aria-label="Labor ' + usd(o.laborCostUSD) + ', water ' + usd(o.waterCostUSD) + ', material ' + usd(o.materialCostUSD) + '"><b style="width:' + o.laborCostUSD / t * 100 + '%;background:var(--labor)"></b><b style="width:' + o.waterCostUSD / t * 100 + '%;background:var(--water)"></b><b style="width:' + o.materialCostUSD / t * 100 + '%;background:var(--material)"></b></span>';
-      return '<tr><td class="t"><strong>' + esc(o.id === '(no crop)' ? 'Unassigned' : o.id === '(no cohort)' ? 'Unassigned' : o.id) + '</strong>' + (o.id === '(no crop)' || o.id === '(no cohort)' ? ' <span class="muted" title="Bed prep, drip tape and other rows with no crop or cohort recorded">bed prep &amp; no crop/cohort</span>' : '') + (byCohort ? (o.name ? ' <span class="muted">' + esc(o.name) + '</span>' : '') : (o.name ? ' <span class="muted">' + esc(o.name) + '</span>' : '')) + '</td>'
-        + (byCohort ? '<td class="t">' + esc(o.blockList || '—') + '</td>' : '')
-        + '<td class="num">' + usd(o.laborCostUSD) + '</td><td class="num">' + usd(o.waterCostUSD) + '</td><td class="num">' + usd(o.materialCostUSD) + '</td><td class="num"><strong>' + usd(o.totalCostUSD) + '</strong></td>'
-        + '<td class="num">' + nf(o.harvestLbs, 1) + '</td><td class="num">' + (o.perLb == null ? '<span class="muted">no harvest</span>' : usd(o.perLb, 2)) + '</td><td>' + mix + '</td>'
-        + (byCohort ? '' : '<td class="num">' + (o.margin == null ? '<span class="muted" title="Set Target_Price_Per_Unit in CROP_REFERENCE">—</span>' : usd(o.margin, 2)) + '</td>') + '</tr>';
-    }).join('');
-    var T = { l: sum(out, 'laborCostUSD'), w: sum(out, 'waterCostUSD'), m: sum(out, 'materialCostUSD'), t: sum(out, 'totalCostUSD'), h: sum(out, 'harvestLbs') };
-    var foot = '<tfoot><tr><td class="t">Total (' + out.length + ')</td>' + (byCohort ? '<td></td>' : '') + '<td class="num">' + usd(T.l) + '</td><td class="num">' + usd(T.w) + '</td><td class="num">' + usd(T.m) + '</td><td class="num">' + usd(T.t) + '</td><td class="num">' + nf(T.h, 1) + '</td><td class="num">' + (T.h > 0 ? usd(T.t / T.h, 2) : '—') + '</td><td></td>' + (byCohort ? '' : '<td></td>') + '</tr></tfoot>';
-    $('uc').innerHTML = head + '<tbody>' + (body || '<tr><td class="t" colspan="10"><div class="empty">No cost rows in this scope.</div></td></tr>') + '</tbody>' + foot;
-    $('ucNote').textContent = 'Crop-level price and margin appear once Target_Price_Per_Unit (per lb) is set in CROP_REFERENCE.';
   }
 
   /* ---------- data quality ---------- */
@@ -579,23 +511,15 @@ details.dq li { margin: 4px 0; }
     Array.prototype.forEach.call($('burden').children, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
     load();
   });
-  $('blockSel').addEventListener('change', function (e) { state.block = e.target.value; render(); });
-  $('cropSel').addEventListener('change', function (e) { state.crop = e.target.value; render(); });
-  $('refresh').addEventListener('click', load);
-  $('viewSeg').addEventListener('click', function (e) {
+  $('period').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-v]'); if (!b) return;
-    state.view = b.getAttribute('data-v'); state.sort = { k: 'totalCostUSD', dir: -1 };
-    Array.prototype.forEach.call($('viewSeg').children, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
-    renderTable();
+    state.year = b.getAttribute('data-v');
+    Array.prototype.forEach.call($('period').children, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    load();
   });
+  $('refresh').addEventListener('click', load);
   $('exTabs').addEventListener('click', function (e) { var b = e.target.closest('button[data-k]'); if (!b) return; state.exTab = b.getAttribute('data-k'); state.tabChosen = true; state.expanded = false; renderWatch(); });
   $('exBody').addEventListener('click', function (e) { if (e.target.id === 'moreBtn') { state.expanded = !state.expanded; renderWatch(); } });
-  $('uc').addEventListener('click', function (e) {
-    var b = e.target.closest('button[data-sort]'); if (!b) return;
-    var k = b.getAttribute('data-sort'); state.sort = { k: k, dir: state.sort.k === k ? -state.sort.dir : (k === 'id' || k === 'blockList' ? 1 : -1) };
-    renderTable();
-  });
-
   $('login-btn').addEventListener('click', doLogin);
   $('in-pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
   $('signout').addEventListener('click', function () { signOut(''); });
