@@ -198,10 +198,6 @@ details.dq li { margin: 4px 0; }
   </div>
   <div class="ctl"><label for="blockSel">Block</label><select id="blockSel"><option value="">All blocks</option></select></div>
   <div class="ctl"><label for="cropSel">Crop</label><select id="cropSel"><option value="">All crops</option></select></div>
-  <div class="ctl">
-    <span class="lbl">Test data</span>
-    <label class="switch"><input type="checkbox" id="testToggle"><span class="track" aria-hidden="true"></span><span>Show 2026 test rows</span></label>
-  </div>
   <div class="spacer"></div>
 </div>
 
@@ -333,7 +329,7 @@ details.dq li { margin: 4px 0; }
   function load() {
     if (!AUTH_S.token) { showLogin(); return; }
     document.getElementById('main').classList.add('loading');
-    var opts = { includeTestYear: state.test, laborBurden: state.burden, maxListItems: 200 };
+    var opts = { laborBurden: state.burden, maxListItems: 200 };
     apiCall('get-owner-dashboard', opts).then(onData).catch(function (e) {
       if (e.code === 'UNAUTHENTICATED' || e.code === 'ROLE_NOT_ALLOWED' || e.code === 'FORBIDDEN') {
         document.getElementById('main').classList.remove('loading');
@@ -581,7 +577,6 @@ details.dq li { margin: 4px 0; }
     Array.prototype.forEach.call($('burden').children, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
     load();
   });
-  $('testToggle').addEventListener('change', function (e) { state.test = e.target.checked; load(); });
   $('blockSel').addEventListener('change', function (e) { state.block = e.target.value; render(); });
   $('cropSel').addEventListener('change', function (e) { state.crop = e.target.value; render(); });
   $('refresh').addEventListener('click', load);
