@@ -414,13 +414,12 @@ details.dq li { margin: 4px 0; }
     var scopedMode = !!(state.block || state.crop);
     var openCount = scopedMode ? oi.length : open.total, mustDo = scopedMode ? qi.filter(function (x) { return x.type === 'Must Do'; }).length : (q.byType || {})['Must Do'];
     var sev = oi.filter(function (x) { var s = String(x.severity || '').toUpperCase(); return s === 'CRITICAL' || s === 'HIGH'; }).length;
-    var capNote = (!scopedMode && d.labor.rowsCappedByShiftLimit) ? ' · ' + d.labor.rowsCappedByShiftLimit + ' sessions capped at ' + (d.labor.shiftCapMinutes / 60) + 'h' : '';
 
     var t = function (label, color, value, subs, extra) {
       return '<div class="card kpi"><div class="k">' + (color ? '<i style="background:' + color + '"></i>' : '') + esc(label) + '</div><div class="v num">' + value + '</div>' + subs.map(function (s) { return '<div class="s num">' + s + '</div>'; }).join('') + (extra || '') + '</div>';
     };
     var h = '';
-    h += t('Labor cost', COLORS.labor, usd(labor), [nf(hrs, 1) + ' hours' + esc(capNote)],
+    h += t('Labor cost', COLORS.labor, usd(labor), [nf(hrs, 1) + ' hours'],
       gauge(laborPct) + '<div class="gl"><span>' + pct(laborPct) + ' of budget</span><span class="num">' + (lb.seasonalBudgetUSD ? usd(lb.seasonalBudgetUSD, 0) : '') + '</span></div>');
     h += t('Water cost', COLORS.water, usd(water), [nf(gal) + ' gal'],
       gauge(waterPct) + '<div class="gl"><span>' + pct(waterPct) + ' of season mid</span><span class="num">' + (wb.seasonalBudgetMidGal ? short(wb.seasonalBudgetMidGal) + ' gal' : '') + '</span></div>');
@@ -559,11 +558,14 @@ details.dq li { margin: 4px 0; }
       if (!t.found) w.push('Tab <strong>' + esc(t.sheetName) + '</strong> was not found.');
       else if (t.sheetUsed && t.sheetUsed !== t.sheetName) w.push('Tab <strong>' + esc(t.sheetName) + '</strong> not found — read <strong>' + esc(t.sheetUsed) + '</strong> instead.');
     });
-    if (l.rowsCappedByShiftLimit) w.push(l.rowsCappedByShiftLimit + ' activity sessions ran past ' + (l.shiftCapMinutes / 60) + ' hours and were capped (' + nf(l.totalLaborHoursRaw, 0) + ' raw hours vs ' + nf(l.totalLaborHoursCapped, 0) + ' counted). Likely forgotten clock-outs.');
     if (l.missingRateCodes && l.missingRateCodes.length) w.push('Missing labor rate for ' + esc(l.missingRateCodes.join(', ')) + ' — those rows cost $0.');
     if (l.unmatchedWorkerIds && l.unmatchedWorkerIds.length) w.push('Workers not found in USERS: ' + esc(l.unmatchedWorkerIds.join(', ')) + '.');
     var mm = (d.material || {}).componentsMissingRate || []; if (mm.length) w.push('No price found for: ' + esc(mm.join(', ')) + '.');
     if ((d.material || {}).blendedRatePerLbUSD != null) w.push('Fertilizer is priced at the average of all Fertilizer rows in INPUT_COSTS (' + usd((d.material).blendedRatePerLbUSD, 2) + '/lb); input costs are still placeholders.');
+    var ac = d.allocationCheck;
+    if (ac && ac.error) w.push('Block and crop rows could not be built: ' + esc(ac.error) + '.');
+    else if (ac && (Math.abs(ac.laborDiff) > 0.5 || Math.abs(ac.waterDiff) > 0.5 || Math.abs(ac.materialDiff) > 0.5 || Math.abs(ac.harvestDiff) > 0.5))
+      w.push('Block and crop rows do not add back to the totals (labor ' + usd(ac.laborDiff) + ', water ' + usd(ac.waterDiff) + ', material ' + usd(ac.materialDiff) + ', harvest ' + nf(ac.harvestDiff, 1) + ' lb).');
     if (q.note) w.push(esc(q.note));
     var ex = d.exceptions || {}; ['openExceptions', 'managerQueue', 'openBrandAudits'].forEach(function (k) { if (ex[k] && ex[k].truncated) w.push('Watchlist “' + k + '” shows ' + ex[k].items.length + ' of ' + ex[k].total + ' items.'); });
     $('dqSum').textContent = 'Data notes (' + w.length + ')';
