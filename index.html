@@ -564,7 +564,7 @@ details.dq li { margin: 4px 0; }
     var miss = (bc.cropsMissingMaterialRate || []).length;
     var hint = 'Cost per bed = planting material (seed/propagule + tray media, standard 300 ft × 30 in bed) + labor (all activities) + water.'
       + (bc.avgCostPerBedUSD == null ? '' : ' Average over ' + nf(bc.bedsWithCost) + ' beds: ' + usd(bc.avgCostPerBedUSD) + '.')
-      + (miss ? ' ' + miss + ' crop(s) have no planting material rate in CROP_REFERENCE and count as $0.' : '');
+      + (miss ? ' ' + miss + ' crop(s) have no rate in BED_MATERIAL_STANDARD and count as $0.' : '');
     return { html: tbl([['Bed ID', 't'], ['Crop', 't'], ['Planting material $'], ['Labor $ (all activities)'], ['Water $'], ['Total $']], body || none(6, 'No cost recorded on beds yet.'), rows.length ? foot : ''), hint: hint };
   }
 
@@ -643,7 +643,9 @@ details.dq li { margin: 4px 0; }
     if (l.unmatchedWorkerIds && l.unmatchedWorkerIds.length) w.push('Workers not found in USERS: ' + esc(l.unmatchedWorkerIds.join(', ')) + '.');
     var mm = (d.material || {}).componentsMissingRate || []; if (mm.length) w.push('No price found for: ' + esc(mm.join(', ')) + '.');
     if ((d.material || {}).blendedRatePerLbUSD != null) w.push('Fertilizer is priced at the average of all Fertilizer rows in INPUT_COSTS (' + usd((d.material).blendedRatePerLbUSD, 2) + '/lb); input costs are still placeholders.');
-    var cm = (d.bedCost || {}).cropsMissingMaterialRate || []; if (cm.length) w.push('No planting material rate (' + esc('Bed_Seed_Propagule_USD / Bed_Tray_Media_USD') + ') in CROP_REFERENCE for: ' + esc(cm.map(function (c) { return c.cropName || c.cropId; }).join(', ')) + '. Planting material counts as $0 for these.');
+    var bcq = d.bedCost || {}, cm = bcq.cropsMissingMaterialRate || [];
+    if (bcq.materialStandardFound === false) w.push('Tab <strong>BED_MATERIAL_STANDARD</strong> was not found. Run setupBedMaterialStandard() once; until then planting material counts as $0.');
+    else if (cm.length) w.push('No planting material rate in <strong>BED_MATERIAL_STANDARD</strong> for: ' + esc(cm.map(function (c) { return c.cropName || c.cropId; }).join(', ')) + '. Planting material counts as $0 for these.');
     var ac = d.allocationCheck;
     if (ac && ac.error) w.push('Block and crop rows could not be built: ' + esc(ac.error) + '.');
     else if (ac && (Math.abs(ac.laborDiff) > 0.5 || Math.abs(ac.waterDiff) > 0.5 || Math.abs(ac.materialDiff) > 0.5 || Math.abs(ac.harvestDiff) > 0.5))
