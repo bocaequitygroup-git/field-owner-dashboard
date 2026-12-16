@@ -225,6 +225,10 @@ details.dq li { margin: 4px 0; }
   <div class="body"><div class="twrap"><table id="harv"></table></div></div>
 </section>
 
+<section class="block card" aria-labelledby="bedH">
+  <header><h2 id="bedH">Beds: planted, expected, harvested, loss</h2><span class="hint" id="bedHint"></span></header>
+  <div class="body"><div class="twrap"><table id="beds"></table></div></div>
+</section>
 <section class="block card" aria-labelledby="exH">
   <header><h2 id="exH">Owner exception watchlist</h2><span class="hint" id="exHint"></span></header>
   <div class="tabs" role="tablist" id="exTabs" aria-label="Watchlist categories"></div>
@@ -357,7 +361,7 @@ details.dq li { margin: 4px 0; }
     var st = $('status');
     st.className = 'status' + (state.preview ? (state.liveError ? ' err' : ' preview') : ''); st.textContent = state.preview ? (state.liveError ? 'Preview · live failed' : 'Preview data') : 'Live';
     $('gen').textContent = 'Updated ' + new Date(d.generatedAt).toLocaleString() + ' · engine v' + d.version;
-    renderPeriod(); renderBanners(); renderKpis(); renderLabor(); renderWater(); renderHarvest(); renderWatch(); renderDq();
+    renderPeriod(); renderBanners(); renderKpis(); renderLabor(); renderWater(); renderHarvest(); renderBeds(); renderWatch(); renderDq();
   }
 
   function renderPeriod() {
@@ -472,6 +476,25 @@ details.dq li { margin: 4px 0; }
     }).join('');
     $('harv').innerHTML = tbl([['Crop', 't'], ['Beds planted'], ['Still growing'], ['At harvest'], ['Plants planted'], ['Expected lb'], ['Harvested lb'], ['Loss vs expected', 't']], body || none(8, 'Nothing planted yet.'));
     $('harvHint').textContent = 'Loss counts only beds that reached harvest — crops still growing are not losses.' + (T.cropsNeedingInputs ? ' ' + T.cropsNeedingInputs + ' crop(s) need an expected yield in CROP_REFERENCE.' : '');
+  }
+
+  function renderBeds() {
+    var bh = state.data.bedHarvest || {}, rows = bh.rows || [], T = bh.totals || {}, dq = bh.dataQuality || {};
+    var body = rows.map(function (r) {
+      var loss = r.lossLbs === null
+        ? '<span class="tag">' + (r.status === 'NO HARVEST YET' ? 'No harvest yet' : 'Expected missing') + '</span>'
+        : '<span class="num" style="color:' + (r.lossLbs > 0 ? 'var(--crit)' : 'var(--ok)') + '"><strong>' + (r.lossLbs > 0 ? '−' : '+') + nf(Math.abs(r.lossLbs), 1) + ' lb</strong></span>';
+      var layout = esc(r.standardLayout) + (r.geometryDiffers ? ' <span class="tag" title="BED_MASTER length or width differs from the standard layout">BED_MASTER differs</span>' : '');
+      var exp = r.expectedLbs == null ? '<span class="tag" title="' + esc(r.note) + '">' + esc(r.note || 'Not set') + '</span>' : nf(r.expectedLbs, 1);
+      return '<tr><td class="t"><strong>' + esc(r.bedId) + '</strong></td><td class="t">' + esc(r.crop) + '</td><td class="t">' + esc(r.plantingDate) + '</td><td class="t">' + layout + '</td><td class="num">' + exp + '</td><td class="num">' + (r.actualLbs == null ? '—' : nf(r.actualLbs, 1)) + '</td><td class="t">' + loss + '</td></tr>';
+    }).join('');
+    $('beds').innerHTML = tbl([['Bed', 't'], ['Crop', 't'], ['Planted', 't'], ['Standard layout', 't'], ['Expected lb (standard)'], ['Actual lb (gross)'], ['Loss lb', 't']], body || none(7, 'No verified plantings yet.'));
+    var hint = 'Standard layout, not measured planting. Loss = expected − actual, shown once harvest is entered.';
+    if (dq.plantingsWithoutBenchmark) hint += ' ' + dq.plantingsWithoutBenchmark + ' planting(s) lack a benchmark.';
+    if (dq.bedsWithGeometryDiffering) hint += ' ' + dq.bedsWithGeometryDiffering + ' planting(s) on beds whose BED_MASTER geometry differs.';
+    if (dq.unreadableHarvestRows) hint += ' ' + dq.unreadableHarvestRows + ' harvest row(s) could not be read.';
+    if (bh.error) hint = 'Bed view unavailable: ' + bh.error;
+    $('bedHint').textContent = hint;
   }
 
   function tick(pos, label) { return '<div class="tick" style="left:' + pos + '%"><span>' + esc(label) + '</span></div>'; }
