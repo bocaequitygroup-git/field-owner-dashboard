@@ -160,6 +160,26 @@ tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
 details.dq { margin-top: 4px; } details.dq summary { cursor: pointer; padding: 12px 16px; font-weight: 600; }
 details.dq ul { margin: 0; padding: 0 16px 14px 34px; color: var(--ink-2); font-size: 13.5px; }
 details.dq li { margin: 4px 0; }
+/* cost-per-bed accordion drill-down */
+tr.bedrow { cursor: pointer; }
+tr.bedrow:hover td, tr.bedrow:hover td:first-child { background: var(--surface-2); }
+tr.bedrow.open td, tr.bedrow.open td:first-child { background: var(--surface-2); }
+.exp { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.exp:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.exp .car { display: inline-block; width: 0; height: 0; border-left: 6px solid var(--ink-2); border-top: 5px solid transparent; border-bottom: 5px solid transparent; transition: transform .12s; }
+tr.bedrow.open .exp .car { transform: rotate(90deg); }
+tr.drill > td, tr.drill > td:first-child { position: static; white-space: normal; padding: 0; background: var(--surface-2); text-align: left; }
+.drill-in { padding: 10px 14px 14px 34px; max-width: 100%; overflow-x: auto; }
+.drill-in .dh { font-size: 12.5px; color: var(--ink-2); margin: 0 0 8px; }
+table.dtbl { min-width: 560px; font-size: 13.5px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+table.dtbl th, table.dtbl td, table.dtbl th:first-child, table.dtbl td:first-child { position: static; background: var(--surface); }
+table.dtbl th.t, table.dtbl td.t, table.dtbl th:first-child, table.dtbl td:first-child { text-align: left; }
+table.dtbl td.nm { white-space: normal; min-width: 190px; }
+table.dtbl tfoot td { background: var(--surface); }
+.share { display: inline-block; width: 46px; height: 6px; border-radius: 3px; background: var(--line); vertical-align: middle; margin-left: 6px; overflow: hidden; }
+.share i { display: block; height: 100%; background: var(--accent); }
+.dtop td { background: color-mix(in srgb, var(--high-bg) 55%, var(--surface)) !important; }
+
 .loading { opacity: .5; pointer-events: none; transition: opacity .15s; }
 
 @media (max-width: 640px) {
@@ -250,7 +270,7 @@ details.dq li { margin: 4px 0; }
   var SESS_KEY = 'vp.owner.session.v1';
   var AUTH_S = { token: '', workerId: '', name: '', role: '' };
   var COLORS = { labor: 'var(--labor)', water: 'var(--water)', material: 'var(--material)' };
-  var state = { burden: 'central', year: '', view: 'crop', exTab: 'open', expanded: false,
+  var state = { openBeds: {}, burden: 'central', year: '', view: 'crop', exTab: 'open', expanded: false,
                 sort: { k: 'totalCostUSD', dir: -1 }, data: null, preview: false, liveError: '', tabChosen: false };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -552,17 +572,50 @@ details.dq li { margin: 4px 0; }
     return { html: tbl([['What was planted', 't'], ['Expected lb'], ['Actual lb'], ['Loss lb', 't']], body || none(4, 'No verified plantings yet.'), rows.length ? foot : ''), hint: hint };
   }
 
+  /* ---------- cost per bed: accordion drill-down ---------- */
+  function bedRowHtml_(b) {
+    var open = !!state.openBeds[b.bedId], id = 'drill-' + String(b.bedId).replace(/[^A-Za-z0-9_-]/g, '_');
+    return '<tr class="bedrow' + (open ? ' open' : '') + '" data-bed="' + esc(b.bedId) + '"><td class="t"><button type="button" class="exp" aria-expanded="' + open + '" aria-controls="' + id + '" title="Show what drove this bed\'s cost">'
+      + '<span class="car" aria-hidden="true"></span>' + esc(b.bedId) + '</button></td><td class="t">' + esc(b.cropName || '—') + '</td><td class="num">' + usd(b.plantingMaterialUSD) + '</td><td class="num">' + usd(b.laborUSD)
+      + '</td><td class="num">' + usd(b.waterUSD) + '</td><td class="num"><strong>' + usd(b.totalUSD) + '</strong></td></tr>';
+  }
+  function drillHtml_(b) {
+    var items = b.activities || [], id = 'drill-' + String(b.bedId).replace(/[^A-Za-z0-9_-]/g, '_'), tot = b.totalUSD || 0;
+    var head = '<thead><tr><th class="t">Activity</th><th>Sessions</th><th>Days</th><th>Hours</th><th>Labor $</th><th>Water $</th><th>Total $</th><th class="t">Share</th><th class="t">Last done</th></tr></thead>';
+    var body = items.length ? items.map(function (a, i) {
+      var pct = tot > 0 ? Math.round(a.totalUSD / tot * 100) : 0;
+      var nm = esc(a.name) + (a.kind === 'material' ? ' <span class="tag">material</span>' : '') + (a.gallons ? '<div class="muted" style="font-size:12px">' + nf(a.gallons, 1) + ' gal applied</div>' : '')
+        + (a.kind === 'material' ? '<div class="muted" style="font-size:12px">' + nf(a.sessions) + ' planting(s) on this bed</div>' : '');
+      return '<tr' + (i === 0 && items.length > 1 ? ' class="dtop"' : '') + '><td class="t nm">' + nm + '</td><td class="num">' + (a.kind === 'material' ? '—' : nf(a.sessions)) + '</td><td class="num">' + (a.kind === 'activity' ? nf(a.days) : '—')
+        + '</td><td class="num">' + (a.kind === 'activity' ? nf(a.hours, 1) : '—') + '</td><td class="num">' + (a.kind === 'material' ? usd(a.materialUSD) : usd(a.laborUSD)) + '</td><td class="num">' + usd(a.waterUSD)
+        + '</td><td class="num"><strong>' + usd(a.totalUSD) + '</strong></td><td class="t"><span class="num">' + pct + '%</span><span class="share" aria-hidden="true"><i style="width:' + Math.min(pct, 100) + '%"></i></span></td><td class="t">' + esc(a.lastDate || '—') + '</td></tr>';
+    }).join('') : '<tr><td class="t" colspan="9"><div class="empty">No activity detail recorded for this bed.</div></td></tr>';
+    var note = (b.cropName ? '' : 'No crop assigned to this bed. ') + 'Ranked by total cost, highest first. Labor $ = hours × pay rate × burden; Water $ = gallons × water rate (shown on the irrigation activity).';
+    var foot = '<tfoot><tr><td class="t">Bed total</td><td></td><td></td><td class="num">' + nf(b.laborHours, 1) + '</td><td class="num">' + usd(b.laborUSD) + '</td><td class="num">' + usd(b.waterUSD) + '</td><td class="num"><strong>' + usd(b.totalUSD) + '</strong></td><td></td><td></td></tr></tfoot>';
+    return '<tr class="drill" id="' + id + '" data-drill="' + esc(b.bedId) + '"><td colspan="6"><div class="drill-in"><p class="dh">' + esc(note) + '</p><table class="dtbl">' + head + '<tbody>' + body + '</tbody>' + foot + '</table></div></td></tr>';
+  }
+  function toggleBed_(tr) {
+    var bed = tr.getAttribute('data-bed'), rows = (state.data.bedCost || {}).byBed || [], rec = null;
+    for (var i = 0; i < rows.length; i++) if (rows[i].bedId === bed) { rec = rows[i]; break; }
+    if (!rec) return;
+    var next = tr.nextElementSibling, isOpen = next && next.getAttribute('data-drill') === bed;
+    if (isOpen) { next.parentNode.removeChild(next); delete state.openBeds[bed]; }
+    else { tr.insertAdjacentHTML('afterend', drillHtml_(rec)); state.openBeds[bed] = 1; }
+    tr.classList.toggle('open', !isOpen);
+    var btn = tr.querySelector('.exp'); if (btn) btn.setAttribute('aria-expanded', String(!isOpen));
+  }
+
   function costRows_() {
     var bc = state.data.bedCost || {}, rows = bc.byBed || [], u = bc.unassigned || {};
     var sm = function (k) { return rows.reduce(function (s, b) { return s + (b[k] || 0); }, 0); };
     var body = rows.map(function (b) {
-      return '<tr><td class="t"><strong>' + esc(b.bedId) + '</strong></td><td class="t">' + esc(b.cropName || '—') + '</td><td class="num">' + usd(b.plantingMaterialUSD) + '</td><td class="num">' + usd(b.laborUSD) + '</td><td class="num">' + usd(b.waterUSD) + '</td><td class="num"><strong>' + usd(b.totalUSD) + '</strong></td></tr>';
+      return bedRowHtml_(b) + (state.openBeds[b.bedId] ? drillHtml_(b) : '');
     }).join('');
     var foot = '<tfoot><tr><td class="t">Total on beds</td><td></td><td class="num">' + usd(sm('plantingMaterialUSD')) + '</td><td class="num">' + usd(sm('laborUSD')) + '</td><td class="num">' + usd(sm('waterUSD')) + '</td><td class="num"><strong>' + usd(bc.totalAttributedUSD) + '</strong></td></tr>'
       + ((u.laborUSD || u.waterUSD) ? '<tr><td class="t">Not on a bed</td><td></td><td></td><td class="num">' + usd(u.laborUSD) + '</td><td class="num">' + usd(u.waterUSD) + '</td><td class="num">' + usd((u.laborUSD || 0) + (u.waterUSD || 0)) + '</td></tr>' : '')
       + '</tfoot>';
     var miss = (bc.cropsMissingMaterialRate || []).length;
-    var hint = 'Cost per bed = planting material (seed/propagule + tray media, standard 300 ft × 30 in bed) + labor (all activities) + water.'
+    var hint = 'Cost per bed = planting material (seed/propagule + tray media, standard 300 ft × 30 in bed) + labor (all activities) + water. Click a bed to see its activities ranked by cost.'
       + (bc.avgCostPerBedUSD == null ? '' : ' Average over ' + nf(bc.bedsWithCost) + ' beds: ' + usd(bc.avgCostPerBedUSD) + '.')
       + (miss ? ' ' + miss + ' crop(s) have no planting material rate in CROP_REFERENCE and count as $0.' : '');
     return { html: tbl([['Bed ID', 't'], ['Crop', 't'], ['Planting material $'], ['Labor $ (all activities)'], ['Water $'], ['Total $']], body || none(6, 'No cost recorded on beds yet.'), rows.length ? foot : ''), hint: hint };
@@ -666,6 +719,10 @@ details.dq li { margin: 4px 0; }
     state.year = b.getAttribute('data-v'); load();
   });
   $('refresh').addEventListener('click', load);
+  $('detail').addEventListener('click', function (e) {
+    var tr = e.target.closest ? e.target.closest('tr.bedrow') : null;
+    if (tr) toggleBed_(tr);
+  });
   $('exTabs').addEventListener('click', function (e) { var b = e.target.closest('button[data-k]'); if (!b) return; state.exTab = b.getAttribute('data-k'); state.tabChosen = true; state.expanded = false; renderWatch(); });
   $('exBody').addEventListener('click', function (e) { if (e.target.id === 'moreBtn') { state.expanded = !state.expanded; renderWatch(); } });
   $('login-btn').addEventListener('click', doLogin);
